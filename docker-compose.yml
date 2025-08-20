@@ -27,7 +27,7 @@ services:
     container_name: video-streaming-backend
     ports:
       - "8080:8080"  # gRPC server
-      - "8081:8081"  # HTTP file server
+      - "8081:8081"  # HTTP file server for video streaming
     environment:
       - DB_HOST=postgres
       - DB_PORT=5432
