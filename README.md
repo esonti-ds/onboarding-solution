@@ -1,29 +1,53 @@
-# Quest 2 Solution: Database + Protocol Definitions
+# Quest 3 Solution: Full-Stack Backend Implementation
 
-This solution adds gRPC service definitions to the database foundation, establishing the API contracts for the video streaming application.
+This solution implements a complete Go backend server with gRPC APIs and HTTP file serving, connected to the PostgreSQL database.
 
 ## 🏗️ Architecture Overview
 
-We now have data persistence plus API contract definitions:
+We now have a complete backend implementation with clean architecture:
 
 ```
-┌─────────────────────────────────┐    ┌─────────────────────────────────┐
-│         PostgreSQL              │    │      Protocol Buffers           │
-│         Database                │    │      Definitions                │
-│                                 │    │                                 │
-│ ┌─────────────────────────────┐ │    │ ┌─────────────────────────────┐ │
-│ │        Videos Table         │ │    │ │     VideoService            │ │
-│ │        - Video Metadata     │ │◄──►│ │     - ListVideos()          │ │
-│ │        - File References    │ │    │ │     - GetVideo()            │ │
-│ └─────────────────────────────┘ │    │ └─────────────────────────────┘ │
-└─────────────────────────────────┘    │                                 │
-                                       │ ┌─────────────────────────────┐ │
-                                       │ │   StreamingService          │ │
-                                       │ │   - StartStream()           │ │
-                                       │ │   - StopStream()            │ │
-                                       │ │   - WebRTC Signaling       │ │
-                                       │ └─────────────────────────────┘ │
-                                       └─────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────┐
+│                     Go Backend Server                           │
+│                                                                  │
+│ ┌─────────────────┐  ┌─────────────────┐  ┌─────────────────────┐ │
+│ │   gRPC Server   │  │  HTTP Server    │  │   Health Checks     │ │
+│ │   Port: 8080    │  │  Port: 8081     │  │   Service Status    │ │
+│ │                 │  │                 │  │                     │ │
+│ │ VideoService    │  │ File Serving    │  │ Readiness Probes    │ │
+│ │ StreamingService│  │ CORS Headers    │  │ Liveness Probes     │ │
+│ └─────────────────┘  └─────────────────┘  └─────────────────────┘ │
+│                             │                        │            │
+│ ┌────────────────────────────────────────────────────────────────┐ │
+│ │                    Service Layer                               │ │
+│ │ ┌─────────────────┐              ┌───────────────────────────┐ │ │
+│ │ │  VideoService   │              │    StreamingService       │ │ │
+│ │ │  - ListVideos   │              │    - StartStream          │ │ │
+│ │ │  - GetVideo     │              │    - WebRTC Signaling     │ │ │
+│ │ │  - Business     │              │    - Session Management   │ │ │
+│ │ │    Logic        │              │                           │ │ │
+│ │ └─────────────────┘              └───────────────────────────┘ │ │
+│ └────────────────────────────────────────────────────────────────┘ │
+│                             │                                      │
+│ ┌────────────────────────────────────────────────────────────────┐ │
+│ │                  Repository Layer                              │ │
+│ │ ┌────────────────────────────────────────────────────────────┐ │ │
+│ │ │                VideoRepository                             │ │ │
+│ │ │                - GetAllVideos()                            │ │ │
+│ │ │                - GetVideoByID()                            │ │ │
+│ │ │                - Database Connection Pool                  │ │ │
+│ │ │                - Error Handling                            │ │ │
+│ │ └────────────────────────────────────────────────────────────┘ │ │
+│ └────────────────────────────────────────────────────────────────┘ │
+└──────────────────────────────────────────────────────────────────┘
+                                    │
+               ┌────────────────────────────────────────┐
+               │            PostgreSQL Database         │
+               │ ┌────────────────────────────────────┐ │
+               │ │          Videos Table              │ │
+               │ │          Sample Data               │ │
+               │ └────────────────────────────────────┘ │
+               └────────────────────────────────────────┘
 ```
 
 ## 📁 File Organization
@@ -31,179 +55,283 @@ We now have data persistence plus API contract definitions:
 ```
 solution/
 ├── README.md              # This file - setup and usage guide
-├── docker-compose.yml     # Database container configuration
+├── docker-compose.yml     # Multi-container orchestration
 ├── database/
 │   └── init.sql          # Database schema and sample data
-└── protos/               # Protocol Buffer definitions
-    ├── video_service.proto     # Video metadata API
-    └── streaming_service.proto # Video streaming API
+├── protos/               # Protocol Buffer definitions
+│   ├── video_service.proto
+│   └── streaming_service.proto
+└── backend/              # Go backend implementation
+    ├── Dockerfile        # Backend container definition
+    ├── go.mod           # Go module dependencies
+    ├── go.sum           # Dependency checksums
+    ├── cmd/
+    │   └── server/
+    │       └── main.go  # Application entry point
+    ├── internal/        # Private application code
+    │   ├── config/
+    │   │   └── config.go        # Configuration management
+    │   ├── repository/
+    │   │   └── video_repository.go  # Data access layer
+    │   └── service/
+    │       ├── video_service.go     # Video business logic
+    │       └── streaming_service.go # Streaming business logic
+    └── generated/       # Generated from protobuf
+        ├── video_service.pb.go
+        ├── video_service_grpc.pb.go
+        ├── streaming_service.pb.go
+        └── streaming_service_grpc.pb.go
 ```
 
-### Key Files Explained
+### Key Components Explained
 
-- **`protos/video_service.proto`**: Defines the VideoService API
-  - `Video` message matching database schema
-  - `ListVideos` RPC for getting video catalog
-  - `GetVideo` RPC for single video details
-  - Pagination support for large catalogs
+#### Backend Architecture Layers
 
-- **`protos/streaming_service.proto`**: Defines the StreamingService API
-  - WebRTC signaling messages (Offer, Answer, ICE candidates)
-  - Stream management RPCs
-  - Session handling for multiple concurrent streams
+**1. Transport Layer (`cmd/server/main.go`)**
+- Dual server setup: gRPC (8080) + HTTP (8081)
+- Graceful shutdown handling
+- Health check endpoints
+- CORS configuration for file serving
 
-## 🔧 Protocol Buffer to Database Mapping
+**2. Service Layer (`internal/service/`)**
+- **VideoService**: Implements gRPC VideoService interface
+- **StreamingService**: Implements gRPC StreamingService interface
+- Business logic and validation
+- Error handling and logging
 
-The Protocol Buffer definitions directly map to the database schema:
+**3. Repository Layer (`internal/repository/`)**
+- **VideoRepository**: Database abstraction layer
+- Connection pool management
+- SQL query implementation
+- Data mapping between database and protobuf models
 
-| Database Column | Proto Field | Type | Description |
-|----------------|-------------|------|-------------|
-| `id` | `id` | `int64` | Unique video identifier |
-| `title` | `title` | `string` | Video display name |
-| `file_path` | `file_path` | `string` | Path to video file |
-| `duration` | `duration` | `int32` | Video length in seconds |
-| `file_size` | `file_size` | `int64` | File size in bytes |
-| `format` | `format` | `string` | Video format (mp4, etc.) |
-| `created_at` | `created_at` | `Timestamp` | Creation timestamp |
-| `updated_at` | `updated_at` | `Timestamp` | Last update timestamp |
+**4. Configuration (`internal/config/`)**
+- Environment variable management
+- Database connection settings
+- Server configuration
 
 ## 🚀 Setup and Running
 
 ### Prerequisites
 - Docker Desktop installed and running
-- Protocol Buffer compiler (for code generation)
+- Go 1.21+ (for local development)
 
 ### Quick Start
 ```bash
 # Navigate to solution directory
-cd quest-2-grpc/solution/
+cd quest-3-backend/solution/
 
-# Start the database
+# Start database and backend
 docker-compose up -d
 
-# Verify database is running
+# Verify services are running
 docker-compose ps
+
+# Check backend logs
+docker-compose logs backend
+
+# Check service health
+curl -i http://localhost:8081/health
 ```
 
-## 🛠️ Code Generation
+### Service Endpoints
 
-While this solution doesn't include generated code yet, here's how you would generate client/server code:
+**gRPC Server (Port 8080)**
+- VideoService.ListVideos
+- VideoService.GetVideo  
+- StreamingService.StartStream
+- StreamingService.StopStream
+- Health checks
 
-### For Go (Backend)
+**HTTP Server (Port 8081)**
+- File serving: `/videos/{filename}`
+- Health checks: `/health`
+- CORS enabled for web clients
+
+## 🔧 Development
+
+### Local Development Setup
 ```bash
-# Generate Go code
-protoc --go_out=./backend/generated --go-grpc_out=./backend/generated \
-  --proto_path=./protos \
-  ./protos/*.proto
+# Install dependencies
+cd backend/
+go mod download
+
+# Generate protobuf code
+protoc --go_out=./generated --go-grpc_out=./generated \
+  --proto_path=../protos \
+  ../protos/*.proto
+
+# Run locally
+export DB_HOST=localhost
+export DB_PORT=5432
+export DB_USER=postgres
+export DB_PASSWORD=password123
+export DB_NAME=video_streaming_db
+export VIDEO_PATH=../../../sample-videos
+go run cmd/server/main.go
 ```
 
-### For Dart (Flutter Frontend)  
+### Code Organization Principles
+
+**Clean Architecture**
+- Dependencies point inward
+- Business logic independent of frameworks
+- Testable components
+
+**Repository Pattern**
+- Data access abstraction
+- Easy to mock for testing
+- Database-agnostic business logic
+
+**Dependency Injection**
+- Services depend on interfaces
+- Easy testing and swapping implementations
+- Clear dependency relationships
+
+## 🧪 Testing the APIs
+
+### gRPC Testing with grpcurl
+
 ```bash
-# Generate Dart code
-protoc --dart_out=grpc:./frontend/lib/generated \
-  --proto_path=./protos \
-  ./protos/*.proto
+# List available services
+grpcurl -plaintext localhost:8080 list
+
+# List videos
+grpcurl -plaintext localhost:8080 video.VideoService/ListVideos
+
+# Get specific video
+grpcurl -plaintext -d '{"id": 1}' localhost:8080 video.VideoService/GetVideo
+
+# Test streaming service
+grpcurl -plaintext -d '{"video_id": 1, "client_id": "test-client"}' \
+  localhost:8080 streaming.StreamingService/StartStream
 ```
 
-## 🔍 Understanding the APIs
+### HTTP File Serving Testing
 
-### VideoService
-**Purpose**: CRUD operations for video metadata
-
-```protobuf
-service VideoService {
-  // Get paginated list of all videos
-  rpc ListVideos(ListVideosRequest) returns (ListVideosResponse);
-  
-  // Get details for a specific video
-  rpc GetVideo(GetVideoRequest) returns (GetVideoResponse);
-}
-```
-
-**Usage Patterns**:
-- Frontend displays video catalog using `ListVideos`
-- Video player gets metadata using `GetVideo`
-- Pagination handles large video libraries
-
-### StreamingService  
-**Purpose**: WebRTC-based video streaming
-
-```protobuf
-service StreamingService {
-  // Initialize streaming session
-  rpc StartStream(StartStreamRequest) returns (StartStreamResponse);
-  
-  // Exchange WebRTC signaling data
-  rpc SendAnswer(SendAnswerRequest) returns (SendAnswerResponse);
-  rpc SendIceCandidate(SendIceCandidateRequest) returns (SendIceCandidateResponse);
-  
-  // Terminate streaming session
-  rpc StopStream(StopStreamRequest) returns (StopStreamResponse);
-}
-```
-
-**Usage Patterns**:
-- Client requests stream for specific video ID
-- Server responds with WebRTC offer
-- Bidirectional signaling for connection establishment
-
-## 🧪 Testing the Definitions
-
-### Validate Proto Files
 ```bash
-# Check syntax
-protoc --proto_path=./protos --descriptor_set_out=/dev/null ./protos/*.proto
+# Test file serving
+curl -I http://localhost:8081/videos/elephant_dream.mp4
 
-# Generate documentation
-protoc --doc_out=html,index.html:./docs --proto_path=./protos ./protos/*.proto
+# Check CORS headers
+curl -H "Origin: http://localhost:3000" \
+  -H "Access-Control-Request-Method: GET" \
+  -H "Access-Control-Request-Headers: X-Requested-With" \
+  -X OPTIONS \
+  http://localhost:8081/videos/elephant_dream.mp4
 ```
 
-### Database + Proto Consistency
+### Database Integration Testing
+
 ```bash
 # Connect to database
 docker exec -it postgres psql -U postgres -d video_streaming_db
 
-# Verify schema matches proto definitions
-\d videos
+# Verify data matches API responses
+SELECT id, title, file_path FROM videos;
 ```
 
 ## 🔧 Configuration
 
-### Proto Package Configuration
-- `video_service.proto`: Package `video`
-- `streaming_service.proto`: Package `streaming`
-- Go package path: `video-streaming-backend/generated`
+### Environment Variables
+Configure in `docker-compose.yml` or locally:
 
-### API Versioning Strategy
-- Proto files include version in comments
-- Breaking changes require new service versions
-- Backward compatibility maintained through optional fields
+```bash
+DB_HOST=postgres          # Database host
+DB_PORT=5432             # Database port  
+DB_USER=postgres         # Database username
+DB_PASSWORD=password123  # Database password
+DB_NAME=video_streaming_db # Database name
+VIDEO_PATH=/app/videos   # Video files directory
+GRPC_PORT=8080          # gRPC server port
+HTTP_PORT=8081          # HTTP server port
+```
+
+### Database Connection Pool
+- Max open connections: 25
+- Max idle connections: 25
+- Connection max lifetime: 5 minutes
+- Connection timeout: 30 seconds
 
 ## 🚨 Troubleshooting
 
-### Protocol Buffer Issues
+### Backend Won't Start
 
-**Syntax errors:**
+**Check logs:**
 ```bash
-# Validate proto syntax
-protoc --proto_path=./protos --descriptor_set_out=/dev/null ./protos/*.proto
+docker-compose logs backend
 ```
 
-**Import issues:**
+**Common issues:**
+1. Database not ready: Wait for postgres health check
+2. Port conflicts: Ensure 8080/8081 are available
+3. Environment variables: Verify database connection settings
+
+**Debug connection:**
 ```bash
-# Ensure google/protobuf imports are available
-protoc --version
+# Test database connectivity
+docker exec backend ping postgres
+
+# Check environment variables
+docker exec backend env | grep DB_
 ```
 
-### Database Connection
-Same as Quest 1 - refer to database troubleshooting section.
+### gRPC Connection Issues
+
+**Test gRPC health:**
+```bash
+grpcurl -plaintext localhost:8080 grpc.health.v1.Health/Check
+```
+
+**Common solutions:**
+1. Ensure gRPC server is listening on all interfaces (0.0.0.0:8080)
+2. Check firewall settings
+3. Verify protobuf generation
+
+### File Serving Issues
+
+**Test file access:**
+```bash
+# Check if files are mounted
+docker exec backend ls -la /app/videos/
+
+# Test file permissions
+docker exec backend ls -la /app/videos/elephant_dream.mp4
+```
+
+### Database Connection Issues
+
+**Test database connection:**
+```bash
+# From backend container
+docker exec backend nc -z postgres 5432
+
+# Direct database test
+docker exec postgres pg_isready -U postgres
+```
+
+## 📊 Performance Considerations
+
+### Connection Pooling
+- Database connections are pooled and reused
+- Pool size tuned for expected concurrent users
+- Connection health monitored
+
+### File Serving
+- Static file serving optimized with proper headers
+- Large file streaming support
+- CORS configured for web clients
+
+### Memory Management
+- Structured logging to avoid memory leaks
+- Proper resource cleanup in defer statements
+- Context-based request cancellation
 
 ## ➡️ Next Steps
 
-These protocol definitions will be implemented in:
-- **Quest 3**: Go backend server implementing these gRPC services
-- **Quest 4**: Flutter frontend consuming these APIs
-- **Quest 5**: WebRTC streaming using the StreamingService
-- **Quest 6**: Production deployment with service discovery
+This backend will be consumed by:
+- **Quest 4**: Flutter frontend making gRPC calls to these services
+- **Quest 5**: Video streaming using the HTTP file server
+- **Quest 6**: Production deployment with monitoring and scaling
 
-The APIs defined here become the contract between frontend and backend components.
+The clean architecture established here provides a solid foundation for the frontend integration and production deployment.

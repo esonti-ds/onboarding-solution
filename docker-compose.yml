@@ -20,5 +20,31 @@ services:
       timeout: 10s
       retries: 3
 
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: video-streaming-backend
+    ports:
+      - "8080:8080"  # gRPC server
+      - "8081:8081"  # HTTP file server
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=password123
+      - DB_NAME=video_streaming_db
+      - VIDEO_PATH=/app/videos
+    volumes:
+      - ../../../../sample-videos:/app/videos
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "./server", "-health-check"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
 volumes:
   postgres_data:
