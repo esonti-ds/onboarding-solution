@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package video;
+
+option go_package = "video-streaming-backend/generated";
+
+import "google/protobuf/timestamp.proto";
+
+// Video message representing a video file
+message Video {
+  int64 id = 1;
+  string title = 2;
+  string file_path = 3;
+  int32 duration = 4;  // Duration in seconds
+  int64 file_size = 5; // File size in bytes
+  string format = 6;   // Video format (e.g., "mp4")
+  string thumbnail_path = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp updated_at = 9;
+}
+
+// Request to list all videos
+message ListVideosRequest {
+  int32 page = 1;      // Page number (optional, defaults to 1)
+  int32 page_size = 2; // Page size (optional, defaults to 10)
+}
+
+// Response containing list of videos
+message ListVideosResponse {
+  repeated Video videos = 1;
+  int32 total_count = 2;
+  int32 page = 3;
+  int32 page_size = 4;
+}
+
+// Request to get a specific video by ID
+message GetVideoRequest {
+  int64 id = 1;
+}
+
+// Response containing a single video
+message GetVideoResponse {
+  Video video = 1;
+}
+
+// Video service for basic CRUD operations
+service VideoService {
+  // List all videos with optional pagination
+  rpc ListVideos(ListVideosRequest) returns (ListVideosResponse);
+  
+  // Get a specific video by ID
+  rpc GetVideo(GetVideoRequest) returns (GetVideoResponse);
+}

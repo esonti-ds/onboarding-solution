@@ -1,28 +1,29 @@
-# Quest 1 Solution: Database Foundation
+# Quest 2 Solution: Database + Protocol Definitions
 
-This solution provides the database foundation for the video streaming application.
+This solution adds gRPC service definitions to the database foundation, establishing the API contracts for the video streaming application.
 
 ## 🏗️ Architecture Overview
 
-At this stage, we have a single-service architecture focused on data persistence:
+We now have data persistence plus API contract definitions:
 
 ```
-┌─────────────────────────────────┐
-│         PostgreSQL              │
-│         Database                │
-│                                 │
-│ ┌─────────────────────────────┐ │
-│ │        Videos Table         │ │
-│ │        - id (Primary Key)   │ │
-│ │        - title              │ │
-│ │        - file_path          │ │
-│ │        - duration           │ │
-│ │        - file_size          │ │
-│ │        - format             │ │
-│ │        - created_at         │ │
-│ │        - updated_at         │ │
-│ └─────────────────────────────┘ │
-└─────────────────────────────────┘
+┌─────────────────────────────────┐    ┌─────────────────────────────────┐
+│         PostgreSQL              │    │      Protocol Buffers           │
+│         Database                │    │      Definitions                │
+│                                 │    │                                 │
+│ ┌─────────────────────────────┐ │    │ ┌─────────────────────────────┐ │
+│ │        Videos Table         │ │    │ │     VideoService            │ │
+│ │        - Video Metadata     │ │◄──►│ │     - ListVideos()          │ │
+│ │        - File References    │ │    │ │     - GetVideo()            │ │
+│ └─────────────────────────────┘ │    │ └─────────────────────────────┘ │
+└─────────────────────────────────┘    │                                 │
+                                       │ ┌─────────────────────────────┐ │
+                                       │ │   StreamingService          │ │
+                                       │ │   - StartStream()           │ │
+                                       │ │   - StopStream()            │ │
+                                       │ │   - WebRTC Signaling       │ │
+                                       │ └─────────────────────────────┘ │
+                                       └─────────────────────────────────┘
 ```
 
 ## 📁 File Organization
@@ -30,234 +31,179 @@ At this stage, we have a single-service architecture focused on data persistence
 ```
 solution/
 ├── README.md              # This file - setup and usage guide
-├── docker-compose.yml     # Container orchestration configuration
-└── database/
-    └── init.sql          # Database schema and sample data
+├── docker-compose.yml     # Database container configuration
+├── database/
+│   └── init.sql          # Database schema and sample data
+└── protos/               # Protocol Buffer definitions
+    ├── video_service.proto     # Video metadata API
+    └── streaming_service.proto # Video streaming API
 ```
 
 ### Key Files Explained
 
-- **`docker-compose.yml`**: Defines the PostgreSQL container with:
-  - Database credentials and connection settings
-  - Volume mounts for data persistence and initialization
-  - Health check configuration
-  - Port mapping (5432:5432)
+- **`protos/video_service.proto`**: Defines the VideoService API
+  - `Video` message matching database schema
+  - `ListVideos` RPC for getting video catalog
+  - `GetVideo` RPC for single video details
+  - Pagination support for large catalogs
 
-- **`database/init.sql`**: Contains:
-  - Table schema definitions
-  - Sample video metadata for 4 test videos
-  - Database indexes for performance
-  - Triggers for automatic timestamp updates
-  - Views for video statistics
+- **`protos/streaming_service.proto`**: Defines the StreamingService API
+  - WebRTC signaling messages (Offer, Answer, ICE candidates)
+  - Stream management RPCs
+  - Session handling for multiple concurrent streams
+
+## 🔧 Protocol Buffer to Database Mapping
+
+The Protocol Buffer definitions directly map to the database schema:
+
+| Database Column | Proto Field | Type | Description |
+|----------------|-------------|------|-------------|
+| `id` | `id` | `int64` | Unique video identifier |
+| `title` | `title` | `string` | Video display name |
+| `file_path` | `file_path` | `string` | Path to video file |
+| `duration` | `duration` | `int32` | Video length in seconds |
+| `file_size` | `file_size` | `int64` | File size in bytes |
+| `format` | `format` | `string` | Video format (mp4, etc.) |
+| `created_at` | `created_at` | `Timestamp` | Creation timestamp |
+| `updated_at` | `updated_at` | `Timestamp` | Last update timestamp |
 
 ## 🚀 Setup and Running
 
 ### Prerequisites
 - Docker Desktop installed and running
-- Docker Compose available
+- Protocol Buffer compiler (for code generation)
 
 ### Quick Start
 ```bash
 # Navigate to solution directory
-cd quest-1-setup/solution/
+cd quest-2-grpc/solution/
 
 # Start the database
 docker-compose up -d
 
 # Verify database is running
 docker-compose ps
-
-# Check database logs
-docker-compose logs postgres
 ```
 
-### Database Connection
+## 🛠️ Code Generation
+
+While this solution doesn't include generated code yet, here's how you would generate client/server code:
+
+### For Go (Backend)
 ```bash
-# Connect to database using psql
+# Generate Go code
+protoc --go_out=./backend/generated --go-grpc_out=./backend/generated \
+  --proto_path=./protos \
+  ./protos/*.proto
+```
+
+### For Dart (Flutter Frontend)  
+```bash
+# Generate Dart code
+protoc --dart_out=grpc:./frontend/lib/generated \
+  --proto_path=./protos \
+  ./protos/*.proto
+```
+
+## 🔍 Understanding the APIs
+
+### VideoService
+**Purpose**: CRUD operations for video metadata
+
+```protobuf
+service VideoService {
+  // Get paginated list of all videos
+  rpc ListVideos(ListVideosRequest) returns (ListVideosResponse);
+  
+  // Get details for a specific video
+  rpc GetVideo(GetVideoRequest) returns (GetVideoResponse);
+}
+```
+
+**Usage Patterns**:
+- Frontend displays video catalog using `ListVideos`
+- Video player gets metadata using `GetVideo`
+- Pagination handles large video libraries
+
+### StreamingService  
+**Purpose**: WebRTC-based video streaming
+
+```protobuf
+service StreamingService {
+  // Initialize streaming session
+  rpc StartStream(StartStreamRequest) returns (StartStreamResponse);
+  
+  // Exchange WebRTC signaling data
+  rpc SendAnswer(SendAnswerRequest) returns (SendAnswerResponse);
+  rpc SendIceCandidate(SendIceCandidateRequest) returns (SendIceCandidateResponse);
+  
+  // Terminate streaming session
+  rpc StopStream(StopStreamRequest) returns (StopStreamResponse);
+}
+```
+
+**Usage Patterns**:
+- Client requests stream for specific video ID
+- Server responds with WebRTC offer
+- Bidirectional signaling for connection establishment
+
+## 🧪 Testing the Definitions
+
+### Validate Proto Files
+```bash
+# Check syntax
+protoc --proto_path=./protos --descriptor_set_out=/dev/null ./protos/*.proto
+
+# Generate documentation
+protoc --doc_out=html,index.html:./docs --proto_path=./protos ./protos/*.proto
+```
+
+### Database + Proto Consistency
+```bash
+# Connect to database
 docker exec -it postgres psql -U postgres -d video_streaming_db
 
-# Or use any PostgreSQL client:
-# Host: localhost
-# Port: 5432
-# Database: video_streaming_db
-# Username: postgres
-# Password: password123
-```
-
-## 🔍 Exploring the Database
-
-### View Sample Data
-```sql
--- List all videos
-SELECT id, title, duration, file_size FROM videos;
-
--- Get video statistics
-SELECT * FROM video_stats;
-
--- Check table structure
+# Verify schema matches proto definitions
 \d videos
-```
-
-### Sample Queries
-```sql
--- Find videos longer than 10 minutes
-SELECT title, duration FROM videos WHERE duration > 600;
-
--- Get total storage used
-SELECT pg_size_pretty(SUM(file_size)) as total_size FROM videos;
-
--- Videos by creation date
-SELECT title, created_at FROM videos ORDER BY created_at DESC;
-```
-
-## 🛠️ Development
-
-### Database Schema Changes
-1. Modify `database/init.sql`
-2. Recreate the database:
-   ```bash
-   docker-compose down -v  # Remove volumes
-   docker-compose up       # Recreate with new schema
-   ```
-
-### Adding Sample Data
-```sql
--- Connect to database and add new videos
-INSERT INTO videos (title, file_path, duration, file_size) 
-VALUES ('New Video', 'videos/new_video.mp4', 1200, 250000000);
 ```
 
 ## 🔧 Configuration
 
-### Environment Variables
-Set in `docker-compose.yml`:
-- `POSTGRES_DB`: Database name
-- `POSTGRES_USER`: Database username  
-- `POSTGRES_PASSWORD`: Database password
+### Proto Package Configuration
+- `video_service.proto`: Package `video`
+- `streaming_service.proto`: Package `streaming`
+- Go package path: `video-streaming-backend/generated`
 
-### Volume Mounts
-- `postgres_data`: Persistent database storage
-- `./database/init.sql`: Database initialization script
-- `../../../sample-videos`: Video files directory
-
-## 🧪 Testing
-
-### Health Check
-```bash
-# Check if database is healthy
-docker-compose ps
-
-# Manual health check
-docker exec postgres pg_isready -U postgres
-```
-
-### Verify Sample Data
-```bash
-# Count videos in database
-docker exec postgres psql -U postgres -d video_streaming_db -c "SELECT COUNT(*) FROM videos;"
-```
+### API Versioning Strategy
+- Proto files include version in comments
+- Breaking changes require new service versions
+- Backward compatibility maintained through optional fields
 
 ## 🚨 Troubleshooting
 
-### Common Issues
+### Protocol Buffer Issues
 
-**Database won't start:**
+**Syntax errors:**
 ```bash
-# Check logs
-docker-compose logs postgres
-
-# Ensure port 5432 is not in use
-lsof -i :5432
+# Validate proto syntax
+protoc --proto_path=./protos --descriptor_set_out=/dev/null ./protos/*.proto
 ```
 
-**Sample data not loaded:**
+**Import issues:**
 ```bash
-# Check if init.sql is mounted correctly
-docker exec postgres ls -la /docker-entrypoint-initdb.d/
+# Ensure google/protobuf imports are available
+protoc --version
 ```
 
-**Permission issues:**
-```bash
-# Ensure Docker has access to mount directories
-ls -la database/
-```
+### Database Connection
+Same as Quest 1 - refer to database troubleshooting section.
 
 ## ➡️ Next Steps
 
-This database foundation will be used by:
-- **Quest 2**: Protocol buffer definitions that match this schema
-- **Quest 3**: Go backend that connects to this database
-- **Quest 4**: Frontend that displays this video metadata
-- **Quest 5**: Video streaming that serves files referenced in this database
+These protocol definitions will be implemented in:
+- **Quest 3**: Go backend server implementing these gRPC services
+- **Quest 4**: Flutter frontend consuming these APIs
+- **Quest 5**: WebRTC streaming using the StreamingService
+- **Quest 6**: Production deployment with service discovery
 
-The video metadata stored here drives the entire application's functionality.
-
-## 📊 Components Added
-
-### Database Schema
-- **PostgreSQL database** running in Docker
-- **Videos table** with metadata fields:
-  - `id` (Primary Key)
-  - `title` (Video name)
-  - `description` (Video description)
-  - `file_path` (Path to video file)
-  - `duration` (Video length in seconds)
-  - `file_size` (File size in bytes)
-  - `created_at` (Timestamp)
-  - `updated_at` (Timestamp)
-
-### Sample Data
-- **4 sample videos** pre-loaded:
-  - Big Buck Bunny
-  - Sintel
-  - Tears of Steel
-  - Elephant Dream
-
-## 🏗️ Architecture at this stage
-
-```
-┌─────────────────┐
-│   PostgreSQL    │
-│   Database      │
-│                 │
-│ ┌─────────────┐ │
-│ │Videos Table │ │
-│ │- id         │ │
-│ │- title      │ │
-│ │- file_path  │ │
-│ │- metadata   │ │
-│ └─────────────┘ │
-└─────────────────┘
-```
-
-## 🔧 Technologies Introduced
-
-- **PostgreSQL 15**: Robust relational database
-- **Docker**: Containerization for consistent environments
-- **SQL**: Database schema definition and data manipulation
-
-## 🚀 How to run this stage
-
-```bash
-# Start the database
-docker-compose up postgres
-
-# Connect to database
-docker exec -it postgres psql -U postgres -d video_streaming_db
-
-# View sample data
-SELECT id, title, duration FROM videos;
-```
-
-## 🎓 Learning Outcomes
-
-By completing this stage, developers learn:
-- Database design principles
-- Docker container basics
-- SQL schema creation
-- Data seeding strategies
-- Environment setup best practices
-
-## ➡️ Next Stage
-
-Stage 2 will introduce **gRPC protocol definitions** to define how clients will communicate with our future backend services.
+The APIs defined here become the contract between frontend and backend components.
