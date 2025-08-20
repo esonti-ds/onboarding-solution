@@ -6,6 +6,12 @@
 *.webm
 *.flv
 
+# Sample videos directory - keep structure but not files
+sample-videos/videos/*.mp4
+sample-videos/videos/*.mov
+sample-videos/videos/*.avi
+sample-videos/videos/*.mkv
+
 # OS generated files
 .DS_Store
 .DS_Store?
