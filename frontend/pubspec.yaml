@@ -1,0 +1,41 @@
+name: video_streaming_app
+description: A video streaming application using Flutter Web and WebRTC
+
+# Prevent accidental publishing to pub.dev.
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.1.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  
+  # gRPC and Protocol Buffers
+  grpc: ^3.2.4
+  protobuf: ^3.1.0
+  
+  # HTTP and networking
+  http: ^1.1.0
+  
+  # State management
+  provider: ^6.1.1
+  
+  # WebRTC
+  flutter_webrtc: ^0.9.36
+  
+  # UI components
+  cupertino_icons: ^1.0.2
+  
+  # Utilities
+  uuid: ^4.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true
